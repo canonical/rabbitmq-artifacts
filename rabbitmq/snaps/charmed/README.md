@@ -50,14 +50,6 @@ confinement so you don't need to connect interfaces manually — but it
 disables confinement checks entirely, so don't use it to validate the final
 `strict` confinement behaviour.
 
-## Testing the Snap
-This variant ships a [spread](https://github.com/canonical/spread) suite
-covering some apps, run against a real `craft` (LXD) backend on `ubuntu-26.04`:
-
-```bash
-snapcraft test
-```
-
 ## License
 The RabbitMQ Charmed Snap is free software, distributed under the Apache
 Software License, version 2.0. See
