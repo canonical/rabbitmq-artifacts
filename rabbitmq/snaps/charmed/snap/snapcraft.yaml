@@ -22,12 +22,12 @@ slots:
 environment:
   # Like the deb's rabbitmq user, HOME is the data dir and holds the erlang cookie.
   HOME: $SNAP_COMMON/var/lib/rabbitmq
-  RABBITMQ_CONFIG_FILE: $SNAP_DATA/etc/rabbitmq/rabbitmq
-  RABBITMQ_CONFIG_FILES: $SNAP_DATA/etc/rabbitmq/conf.d
-  RABBITMQ_ADVANCED_CONFIG_FILE: $SNAP_DATA/etc/rabbitmq/advanced.config
-  RABBITMQ_CONF_ENV_FILE: $SNAP_DATA/etc/rabbitmq/rabbitmq-env.conf
-  RABBITMQ_ENABLED_PLUGINS_FILE: $SNAP_DATA/etc/rabbitmq/enabled_plugins
-  RABBITMQ_MOTD_FILE: $SNAP_DATA/etc/rabbitmq/motd
+  RABBITMQ_CONFIG_FILE: $SNAP_COMMON/etc/rabbitmq/rabbitmq
+  RABBITMQ_CONFIG_FILES: $SNAP_COMMON/etc/rabbitmq/conf.d
+  RABBITMQ_ADVANCED_CONFIG_FILE: $SNAP_COMMON/etc/rabbitmq/advanced.config
+  RABBITMQ_CONF_ENV_FILE: $SNAP_COMMON/etc/rabbitmq/rabbitmq-env.conf
+  RABBITMQ_ENABLED_PLUGINS_FILE: $SNAP_COMMON/etc/rabbitmq/enabled_plugins
+  RABBITMQ_MOTD_FILE: $SNAP_COMMON/etc/rabbitmq/motd
   RABBITMQ_MNESIA_BASE: $SNAP_COMMON/var/lib/rabbitmq/mnesia
   RABBITMQ_LOG_BASE: $SNAP_COMMON/var/log/rabbitmq
   ERL_CRASH_DUMP: $SNAP_COMMON/var/log/rabbitmq/erl_crash.dump
@@ -92,8 +92,6 @@ parts:
     stage-packages:
       - rabbitmq-server
       - util-linux
-    override-build: |
-      craftctl default
     override-prime: |
       craftctl default
       # Erlang scripts hardcode /usr/lib/erlang; point them into the snap.
