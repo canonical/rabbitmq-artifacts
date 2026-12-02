@@ -14,54 +14,45 @@ jobs:
   discover-snaps:
     uses: ./.github/workflows/snaps-discover.yaml
 
-  test-snaps:
-    name: Build and test ${{ matrix.snap.name }} snap | ${{ matrix.runner.platform }}
-    runs-on: ${{ matrix.runner.label }}
+  build:
+    name: Build snap | ${{ matrix.snap.name }}
     needs: discover-snaps
     strategy:
       fail-fast: false
       matrix:
-        # TODO: Once multiple snaps are added, the names on the tests should be changed
+        snap: ${{ fromJSON(needs.discover-snaps.outputs.snaps) }}
+    uses: canonical/data-platform-workflows/.github/workflows/build_snap.yaml@v56.0.0
+    with:
+      path-to-snap-project-directory: ${{ matrix.snap.path }}
+      artifact-prefix: packed-snap-${{ matrix.snap.name }}
+    permissions:
+      contents: read
+
+  test-snaps:
+    name: Test snap | ${{ matrix.snap.name }} | ${{ matrix.runner.platform }}
+    runs-on: ${{ matrix.runner.label }}
+    needs:
+      - discover-snaps
+      - build
+    strategy:
+      fail-fast: false
+      matrix:
         snap: ${{ fromJson(needs.discover-snaps.outputs.snaps) }}
         runner:
           - label: ubuntu-26.04 # amd64
             platform: amd64
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Install snapcraft and LXD
-        run: |
-          sudo snap install lxd
-          sudo adduser "$USER" lxd
-          sudo --user "$USER" --preserve-env=PATH -- lxd waitready
-          sudo --user "$USER" --preserve-env=PATH -- lxd init --auto
-          # Workaround for Docker & LXD on same machine
-          sudo iptables -F FORWARD
-          sudo iptables -P FORWARD ACCEPT
-          sudo snap install snapcraft --classic
-
-      - name: snapcraft pack
-        id: pack
-        working-directory: ${{ matrix.snap.path }}
-        run: sudo --user "$USER" --preserve-env=PATH -- snapcraft pack --output dist
-
-      - name: Snapcraft logs
-        if: ${{ success() || (failure() && steps.pack.outcome == 'failure') }}
-        run: cat ~/.local/state/snapcraft/log/*
-
-      - name: Upload snapcraft logs
-        if: ${{ success() || failure() }}
-        uses: actions/upload-artifact@v7
+      - name: Download snap package
+        uses: actions/download-artifact@v8
         with:
-          name: snapcraft-pack-logs-${{ matrix.snap.name }}--platform-${{ matrix.runner.platform }}
-          path: ~/.local/state/snapcraft/log/*
-          if-no-files-found: ignore
-          retention-days: 14
+          pattern: packed-snap-${{ matrix.snap.name }}-*--platform-${{ matrix.runner.platform }}
+          merge-multiple: true
 
       - name: Install and start snap
+        id: install
         working-directory: ${{ matrix.snap.path }}
         run: |
-          sudo snap install dist/rabbitmq-charmed_*.snap --dangerous
+          sudo snap install rabbitmq-charmed_*.snap --dangerous
           sudo snap connect rabbitmq-charmed:mount-observe
           sudo snap start rabbitmq-charmed.server
           sudo rabbitmq-charmed.ctl await_startup
@@ -91,5 +82,5 @@ jobs:
             | grep -q '"payload":"hello-test"'
 
       - name: Server logs
-        if: failure()
+        if: ${{ failure() && steps.install.outcome != 'skipped' }}
         run: sudo snap logs -n 100 rabbitmq-charmed.server
