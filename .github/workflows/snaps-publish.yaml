@@ -35,7 +35,7 @@ jobs:
         snap: ${{ fromJSON(needs.discover-snaps.outputs.snaps) }}
     uses: canonical/data-platform-workflows/.github/workflows/release_snap_edge.yaml@v56.0.0
     with:
-      track: "4.0"
+      track: "4"
       path-to-snap-project-directory: ${{ matrix.snap.path }}
       artifact-prefix: packed-snap-${{ matrix.snap.name }}
     secrets:
