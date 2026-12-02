@@ -55,6 +55,8 @@ jobs:
           sudo snap install rabbitmq-charmed_*.snap --dangerous
           sudo snap connect rabbitmq-charmed:mount-observe
           sudo snap start rabbitmq-charmed.server
+          # await_startup fails fast until the node has registered with epmd
+          sleep 10
           sudo rabbitmq-charmed.ctl await_startup
 
       - name: Smoke test
