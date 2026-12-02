@@ -1,0 +1,88 @@
+# Copyright 2026 Canonical Ltd.
+# See LICENSE file for licensing details.
+name: Snap PR tests
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+  workflow_call:
+
+jobs:
+  discover-snaps:
+    uses: ./.github/workflows/snaps-discover.yaml
+
+  build:
+    name: Build snap | ${{ matrix.snap.name }}
+    needs: discover-snaps
+    strategy:
+      fail-fast: false
+      matrix:
+        snap: ${{ fromJSON(needs.discover-snaps.outputs.snaps) }}
+    uses: canonical/data-platform-workflows/.github/workflows/build_snap.yaml@v56.0.0
+    with:
+      path-to-snap-project-directory: ${{ matrix.snap.path }}
+      artifact-prefix: packed-snap-${{ matrix.snap.name }}
+    permissions:
+      contents: read
+
+  test-snaps:
+    name: Test snap | ${{ matrix.snap.name }} | ${{ matrix.runner.platform }}
+    runs-on: ${{ matrix.runner.label }}
+    needs:
+      - discover-snaps
+      - build
+    strategy:
+      fail-fast: false
+      matrix:
+        snap: ${{ fromJson(needs.discover-snaps.outputs.snaps) }}
+        runner:
+          - label: ubuntu-26.04 # amd64
+            platform: amd64
+    steps:
+      - name: Download snap package
+        uses: actions/download-artifact@v8
+        with:
+          pattern: packed-snap-${{ matrix.snap.name }}-*--platform-${{ matrix.runner.platform }}
+          merge-multiple: true
+
+      - name: Install and start snap
+        id: install
+        working-directory: ${{ matrix.snap.path }}
+        run: |
+          sudo snap install rabbitmq-charmed_*.snap --dangerous
+          sudo snap connect rabbitmq-charmed:mount-observe
+          sudo snap start rabbitmq-charmed.server
+          # await_startup fails fast until the node has registered with epmd
+          sleep 10
+          sudo rabbitmq-charmed.ctl await_startup
+
+      - name: Smoke test
+        run: |
+          sudo rabbitmq-charmed.diagnostics status
+          [ "$(sudo rabbitmq-charmed.ctl version)" = "$(snap list rabbitmq-charmed | awk 'NR==2 {print $2}')" ]
+          # Disk monitor relies on the bundled df and mount-observe
+          sudo rabbitmq-charmed.diagnostics check_local_alarms
+          snap connections rabbitmq-charmed | grep -q 'rabbitmq-charmed:rabbitmq-logs'
+
+      - name: Test management plugin and message round-trip
+        run: |
+          api=http://localhost:15672/api
+          sudo rabbitmq-charmed.plugins enable rabbitmq_management
+
+          curl -sf -u guest:guest -X PUT -H 'content-type: application/json' \
+            "$api/queues/%2F/test-queue" -d '{"durable": false}'
+          curl -sf -u guest:guest -X POST -H 'content-type: application/json' \
+            "$api/exchanges/%2F/amq.default/publish" \
+            -d '{"properties": {}, "routing_key": "test-queue", "payload": "hello-test", "payload_encoding": "string"}' \
+            | grep -q '"routed":true'
+          curl -sf -u guest:guest -X POST -H 'content-type: application/json' \
+            "$api/queues/%2F/test-queue/get" \
+            -d '{"count": 1, "ackmode": "ack_requeue_false", "encoding": "auto"}' \
+            | grep -q '"payload":"hello-test"'
+
+      - name: Server logs
+        if: ${{ failure() && steps.install.outcome != 'skipped' }}
+        run: sudo snap logs -n 100 rabbitmq-charmed.server
