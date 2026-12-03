@@ -1,0 +1,95 @@
+# Copyright 2026 Canonical Ltd.
+# See LICENSE file for licensing details.
+name: Rock PR tests
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+  workflow_call:
+
+jobs:
+  discover-rocks:
+    uses: ./.github/workflows/rocks-discover.yaml
+
+  build:
+    name: Build rock | ${{ matrix.rock.name }}
+    needs: discover-rocks
+    strategy:
+      fail-fast: false
+      matrix:
+        rock: ${{ fromJSON(needs.discover-rocks.outputs.rocks) }}
+    uses: canonical/data-platform-workflows/.github/workflows/build_rock.yaml@v56.0.0
+    with:
+      path-to-rock-directory: ${{ matrix.rock.path }}
+      artifact-prefix: packed-rock-${{ matrix.rock.name }}
+    permissions:
+      contents: read
+
+  test-rocks:
+    name: Test rock | ${{ matrix.rock.name }} | ${{ matrix.runner.platform }}
+    runs-on: ${{ matrix.runner.label }}
+    needs:
+      - discover-rocks
+      - build
+    strategy:
+      fail-fast: false
+      matrix:
+        rock: ${{ fromJSON(needs.discover-rocks.outputs.rocks) }}
+        runner:
+          - label: ubuntu-26.04 # amd64
+            platform: amd64
+    env:
+      CONTAINER: ${{ matrix.rock.name }}
+    steps:
+      - name: Download rock package
+        uses: actions/download-artifact@v8
+        with:
+          pattern: packed-rock-${{ matrix.rock.name }}-*--platform-${{ matrix.runner.platform }}
+          merge-multiple: true
+
+      - name: Load and start rock
+        id: start
+        run: |
+          sudo snap install rockcraft --classic
+          sudo rockcraft.skopeo --insecure-policy copy \
+            "oci-archive:$(ls ${{ matrix.rock.name }}_*.rock)" \
+            "docker-daemon:${{ matrix.rock.name }}:test"
+          docker run -d --name "$CONTAINER" -p 15672:15672 "${{ matrix.rock.name }}:test"
+          for _ in $(seq 60); do
+            docker exec "$CONTAINER" rabbitmq-diagnostics -q check_running && exit 0
+            sleep 1
+          done
+          exit 1
+
+      - name: Smoke test
+        run: |
+          docker exec "$CONTAINER" rabbitmq-diagnostics status
+          docker exec "$CONTAINER" rabbitmq-diagnostics check_local_alarms
+
+      - name: Test management plugin and message round-trip
+        run: |
+          api=http://localhost:15672/api
+          # guest is restricted to loopback, so use a dedicated user through the published port
+          docker exec "$CONTAINER" rabbitmq-plugins enable rabbitmq_management
+          docker exec "$CONTAINER" rabbitmqctl add_user test test
+          docker exec "$CONTAINER" rabbitmqctl set_permissions -p / test '.*' '.*' '.*'
+          docker exec "$CONTAINER" rabbitmqctl set_user_tags test management
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors -u test:test "$api/overview" >/dev/null
+
+          curl -sf -u test:test -X PUT -H 'content-type: application/json' \
+            "$api/queues/%2F/test-queue" -d '{"durable": false}'
+          curl -sf -u test:test -X POST -H 'content-type: application/json' \
+            "$api/exchanges/%2F/amq.default/publish" \
+            -d '{"properties": {}, "routing_key": "test-queue", "payload": "hello-test", "payload_encoding": "string"}' \
+            | grep -q '"routed":true'
+          curl -sf -u test:test -X POST -H 'content-type: application/json' \
+            "$api/queues/%2F/test-queue/get" \
+            -d '{"count": 1, "ackmode": "ack_requeue_false", "encoding": "auto"}' \
+            | grep -q '"payload":"hello-test"'
+
+      - name: Server logs
+        if: ${{ failure() && steps.start.outcome != 'skipped' }}
+        run: docker logs --tail 100 "$CONTAINER"
