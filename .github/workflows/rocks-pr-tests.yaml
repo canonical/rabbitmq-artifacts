@@ -52,6 +52,7 @@ jobs:
 
       - name: Load and start rock
         id: start
+        working-directory: ${{ matrix.rock.path }}
         run: |
           sudo snap install rockcraft --classic
           sudo rockcraft.skopeo --insecure-policy copy \
