@@ -1,0 +1,35 @@
+# Copyright 2026 Canonical Ltd.
+# See LICENSE file for licensing details.
+name: Publish rocks to GHCR
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  discover-rocks:
+    uses: ./.github/workflows/rocks-discover.yaml
+
+  # Builds the packed-rock artifacts that publish releases
+  test:
+    name: Build and test rocks
+    uses: ./.github/workflows/rocks-pr-tests.yaml
+    permissions:
+      contents: read
+
+  publish:
+    name: Publish rock | ${{ matrix.rock.name }}
+    needs:
+      - discover-rocks
+      - test
+    strategy:
+      fail-fast: false
+      matrix:
+        rock: ${{ fromJSON(needs.discover-rocks.outputs.rocks) }}
+    uses: canonical/data-platform-workflows/.github/workflows/release_rock_edge.yaml@v56.0.0
+    with:
+      path-to-rock-directory: ${{ matrix.rock.path }}
+      artifact-prefix: packed-rock-${{ matrix.rock.name }}
+    permissions:
+      packages: write # Needed to publish to GitHub Container Registry
+      contents: write # Needed to create git tags

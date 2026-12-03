@@ -25,7 +25,6 @@ rabbitmq-charmed.diagnostics ping
 
 Other available commands can be found here: `snap info rabbitmq-charmed`
 
-
 ## Building the Snap
 ### Clone Repository
 ```bash

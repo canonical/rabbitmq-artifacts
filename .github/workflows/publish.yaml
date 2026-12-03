@@ -1,0 +1,29 @@
+# Copyright 2026 Canonical Ltd.
+# See LICENSE file for licensing details.
+name: Publish artifacts
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+on:
+  push:
+    branches:
+      - 4/edge
+  workflow_dispatch:
+
+jobs:
+  # Both publish independently
+  publish-snaps:
+    name: Publish snaps
+    uses: ./.github/workflows/snaps-publish.yaml
+    secrets: inherit
+    permissions:
+      contents: write
+
+  publish-rocks:
+    name: Publish rocks
+    uses: ./.github/workflows/rocks-publish.yaml
+    permissions:
+      packages: write
+      contents: write
